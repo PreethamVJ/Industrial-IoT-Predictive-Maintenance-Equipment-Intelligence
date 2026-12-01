@@ -1,0 +1,52 @@
+version: "3.8"
+
+services:
+  # --- PostgreSQL (production database, queried by Grafana) ---
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: iiot
+      POSTGRES_PASSWORD: iiot
+      POSTGRES_DB: iiotpm
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iiot -d iiotpm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Mosquitto MQTT broker (real broker for production telemetry) ---
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto:/mosquitto/config
+    healthcheck:
+      test: ["CMD", "mosquitto_pub", "-h", "localhost", "-t", "healthcheck", "-m", "ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Grafana (dashboards: health scores, downtime, alerts) ---
+  grafana:
+    image: grafana/grafana-oss:10
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - grafana_data:/var/lib/grafana
+    # Point Grafana at the `postgres` service to build dashboards over
+    # the same telemetry_readings / health_scores / alerts / downtime_events tables.
+
+volumes:
+  postgres_data:
+  grafana_data:
